@@ -25,22 +25,27 @@ Bits random_bits(int n,std::mt19937_64& rng){Bits v(words(n));for(auto& b:v)b=rn
 int changed(const Bits& a,const Bits& b){int s=0;for(std::size_t i=0;i<a.size();++i)s+=popcount(a[i]^b[i]);return s;}
 }
 MetricsResult evaluate(const Processor& proc,const MetricsOptions& o){
- if(o.sac_trials<=0||o.bic_trials<=0||o.buc_trials<=0||o.time_reps<=0)
-  throw std::invalid_argument("Trial counts must be positive");
+ if(o.sac_trials<0||o.bic_trials<0||o.buc_trials<0||o.time_reps<0)
+  throw std::invalid_argument("Trial counts cannot be negative");
+ if(o.sac_trials==0&&o.bic_trials==0&&o.buc_trials==0&&o.time_reps==0)
+  throw std::invalid_argument("Enable at least one diagnostic or timing test");
  const int nin=proc.input_bits(),nout=proc.output_bits();
  std::mt19937_64 rng(o.seed);MetricsResult r;
  // SAC-like mean output-flip percentage for random input-bit positions.
+ if(o.sac_trials>0) {
  for(int k=0;k<o.sac_trials;++k){
   Bits x=random_bits(nin,rng),y0=proc.process(x);flip(x,static_cast<int>(rng()%nin));
   Bits y1=proc.process(x);
   r.sac_percent+=100.0*changed(y0,y1)/nout;
  }
  r.sac_percent/=o.sac_trials;
+ }
  // BIC-like lagged correlation of output flip vectors; not exhaustive pairwise BIC.
  constexpr int shifts[]={1,2,4,8,16,32,64};
  const int m=static_cast<int>(sizeof(shifts)/sizeof(shifts[0]));
  std::array<long double,m> joint{};
  long double count1=0;long double samples=0;
+ if(o.bic_trials>0) {
  for(int k=0;k<o.bic_trials;++k){
   Bits x=random_bits(nin,rng),y0=proc.process(x);flip(x,static_cast<int>(rng()%nin));
   Bits y1=proc.process(x);for(std::size_t j=0;j<y0.size();++j)y0[j]^=y1[j];
@@ -59,8 +64,10 @@ MetricsResult evaluate(const Processor& proc,const MetricsOptions& o){
   ++valid;
  }
  r.bic_mean_abs_rho=valid?static_cast<double>(bic/valid):0.0;
+ }
  // BUC-like byte uniformity chi2/255.
  std::array<long long,256> bins{};long long total=0;
+ if(o.buc_trials>0) {
  for(int k=0;k<o.buc_trials;++k){Bits y=proc.process(random_bits(nin,rng));
   for(int j=0;j<nout/8;++j){unsigned byte=0;
    for(int q=0;q<8;++q)byte|=static_cast<unsigned>(bit(y,j*8+q))<<q;
@@ -71,17 +78,22 @@ MetricsResult evaluate(const Processor& proc,const MetricsOptions& o){
   for(auto x:bins){long double d=x-expected;chi2+=d*d/expected;}
   r.buc_chi2_per_df=static_cast<double>(chi2/255);
  }
+ }
  // Only transformation time; not matrix/precomputation time.
+ if(o.time_reps>0) {
  Bits x=random_bits(nin,rng);std::vector<double> times;
  for(int k=0;k<o.time_reps+1;++k){auto t0=std::chrono::steady_clock::now();
   Bits y=proc.process(x);auto t1=std::chrono::steady_clock::now();
   if(k)times.push_back(std::chrono::duration<double,std::milli>(t1-t0).count());
   if(y.empty())throw std::runtime_error("Unexpected empty output");
  }
- std::sort(times.begin(),times.end());r.median_ms=times[times.size()/2];return r;
+ std::sort(times.begin(),times.end());r.median_ms=times[times.size()/2];
+ }
+ return r;
 }
 void export_nist_stream(const Processor& proc,const std::string& path,int sequences,std::uint64_t seed){
  if(sequences<=0)throw std::invalid_argument("sequences must be positive");
+ if(proc.output_bits()%8!=0)throw std::invalid_argument("NIST export requires output bits divisible by 8");
  std::ofstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot write stream");
  std::mt19937_64 rng(seed);
  for(int s=0;s<sequences;++s){Bits y=proc.process(random_bits(proc.input_bits(),rng));
