@@ -1,4 +1,5 @@
 #include "qkd/cellular.hpp"
+#include "qkd/selected113.hpp"
 #include "qkd/toeplitz.hpp"
 #include "qkd/metrics.hpp"
 #include <cstdlib>
@@ -21,8 +22,9 @@ int main(int argc,char** argv){
   }
   std::unique_ptr<qkd::Processor> p;
   if(alg=="ca")p.reset(new qkd::Cellular({n,rate,variant,seed}));
+  else if(alg=="selected113")p.reset(new qkd::Selected113({n,rate,variant,seed}));
   else if(alg=="toeplitz")p.reset(new qkd::Toeplitz(n,static_cast<int>(rate*n),seed));
-  else throw std::runtime_error("Use --algorithm ca|toeplitz");
+  else throw std::runtime_error("Use --algorithm ca|selected113|toeplitz");
   const auto r=qkd::evaluate(*p,{sac,bic,buc,reps,0xA5A5A5A512345678ULL});
   std::cout<<"algorithm,input_bits,output_bits,SAC_like_percent,BIC_shift_mean_abs_rho,BUC_chi2_df,median_ms\n"
            <<p->name()<<','<<p->input_bits()<<','<<p->output_bits()<<','<<r.sac_percent<<','
