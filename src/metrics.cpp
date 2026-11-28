@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <filesystem>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -26,9 +27,9 @@ int changed(const Bits& a,const Bits& b){int s=0;for(std::size_t i=0;i<a.size();
 }
 MetricsResult evaluate(const Processor& proc,const MetricsOptions& o){
  if(o.sac_trials<0||o.bic_trials<0||o.buc_trials<0||o.time_reps<0)
-  throw std::invalid_argument("Trial counts cannot be negative");
+  throw std::invalid_argument("Число испытаний и число замеров должны быть неотрицательными");
  if(o.sac_trials==0&&o.bic_trials==0&&o.buc_trials==0&&o.time_reps==0)
-  throw std::invalid_argument("Enable at least one diagnostic or timing test");
+  throw std::invalid_argument("Выберите хотя бы одну проверку или замер времени");
  const int nin=proc.input_bits(),nout=proc.output_bits();
  std::mt19937_64 rng(o.seed);MetricsResult r;
  // SAC-like mean output-flip percentage for random input-bit positions.
@@ -85,16 +86,16 @@ MetricsResult evaluate(const Processor& proc,const MetricsOptions& o){
  for(int k=0;k<o.time_reps+1;++k){auto t0=std::chrono::steady_clock::now();
   Bits y=proc.process(x);auto t1=std::chrono::steady_clock::now();
   if(k)times.push_back(std::chrono::duration<double,std::milli>(t1-t0).count());
-  if(y.empty())throw std::runtime_error("Unexpected empty output");
+  if(y.empty())throw std::runtime_error("Преобразование вернуло пустой результат");
  }
  std::sort(times.begin(),times.end());r.median_ms=times[times.size()/2];
  }
  return r;
 }
 void export_nist_stream(const Processor& proc,const std::string& path,int sequences,std::uint64_t seed){
- if(sequences<=0)throw std::invalid_argument("sequences must be positive");
- if(proc.output_bits()%8!=0)throw std::invalid_argument("NIST export requires output bits divisible by 8");
- std::ofstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot write stream");
+ if(sequences<=0)throw std::invalid_argument("Число последовательностей должно быть положительным");
+ if(proc.output_bits()%8!=0)throw std::invalid_argument("Для экспорта в NIST STS длина выхода в битах должна быть кратна 8");
+ std::ofstream f(std::filesystem::u8path(path),std::ios::binary);if(!f)throw std::runtime_error("Не удалось открыть файл для записи выходного потока");
  std::mt19937_64 rng(seed);
  for(int s=0;s<sequences;++s){Bits y=proc.process(random_bits(proc.input_bits(),rng));
   const int n=proc.output_bits();for(int i=0;i<n/8;++i){unsigned char b=0;

@@ -40,12 +40,12 @@ void Cellular::write_bits(Bits& out,int pos,int n,std::uint64_t x) {
 Cellular::Cellular(CellularConfig cfg):cfg_(cfg) {
  const int n=cfg_.input_bits;
  if(n<80 || n%40!=0 || (cfg_.variant!=113 && cfg_.variant!=123))
-  throw std::invalid_argument("Cellular: N must be multiple of 40 >=80; variant 113/123");
+  throw std::invalid_argument("Размер кадра N должен быть кратен 40 и не меньше 80 бит. Допустимы варианты 113 и 123");
  rows_=n/40;
- if((rows_&(rows_-1))!=0) throw std::invalid_argument("Cellular: N/40 must be power of two");
+ if((rows_&(rows_-1))!=0) throw std::invalid_argument("Число строк N/40 должно быть степенью двойки");
  for(int v=rows_-1;v;v>>=1)++lg_;
  cout_=static_cast<int>(std::llround(cfg_.rate*40));
- if(cout_<=0||cout_>40)throw std::invalid_argument("Cellular: output columns out of range");
+ if(cout_<=0||cout_>40)throw std::invalid_argument("После округления должно получиться от 1 до 40 выходных столбцов");
  nout_=rows_*cout_;
  std::mt19937_64 rng(cfg_.initialization_seed);
  initial_.resize(rows_);shift_.resize(rows_);
@@ -71,7 +71,7 @@ void Cellular::pi(std::vector<std::uint64_t>& s)const{
  for(int i=0;i<rows_;++i)s[i]=rotl40(s[i],shift_[i]);
 }
 void Cellular::theta(std::vector<std::uint64_t>& s,int stage,int exponent)const{
- if(exponent<0||exponent>=lg_)throw std::invalid_argument("Theta distance exponent out of range");
+ if(exponent<0||exponent>=lg_)throw std::invalid_argument("Показатель расстояния этапа Θ вне допустимого диапазона");
  const int d=1<<exponent;
  const int b=(2*stage+1)%40, c=(5*stage+3)%40;
  int e=(3*stage+7)%40;if(!e)e=1;
@@ -100,7 +100,7 @@ Bits Cellular::process(const Bits& in)const{
  return process_recipe(in,recipe);
 }
 Bits Cellular::process_recipe(const Bits& in,const std::vector<Primitive>& recipe,const std::vector<int>& exponents)const {
- if(in.size()!=words(cfg_.input_bits))throw std::invalid_argument("Cellular input packed size mismatch");
+ if(in.size()!=words(cfg_.input_bits))throw std::invalid_argument("Число входных слов не соответствует размеру кадра");
  std::vector<std::uint64_t> state(rows_),tmp(rows_);
  for(int i=0;i<rows_;++i)state[i]=read_bits(in,i*40)^initial_[i];
  int stage=0;
@@ -115,7 +115,7 @@ Bits Cellular::process_recipe(const Bits& in,const std::vector<Primitive>& recip
    }
   }
  }
- if(!exponents.empty()&&stage!=static_cast<int>(exponents.size()))throw std::invalid_argument("Exponents count != Theta calls");
+ if(!exponents.empty()&&stage!=static_cast<int>(exponents.size()))throw std::invalid_argument("Число показателей расстояний должно совпадать с числом этапов Θ");
  return gamma(state);
 }
 }

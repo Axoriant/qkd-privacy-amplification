@@ -1,14 +1,16 @@
-# QKD privacy amplification — research core
+# Исследование функций усиления секретности
 
-Reference C++17 project for experimental privacy-amplification transformations.
+Библиотека C++17 и консольная программа сравнивают преобразования на основе клеточных автоматов и матрицы Тёплица. Меню конструктора находится в [отдельном репозитории](https://github.com/Axoriant/qkd-pa-constructor).
 
-- `qkd::Cellular`: Λ₁ (5-cell local XOR), Π₁ / Π₂ row rotations, Θ₃ lifting butterfly, Γ₁ parity compression; variants **113** and **123**.
-- `qkd::Toeplitz`: direct-matrix Toeplitz hash **extracted from the author's uploaded implementation**. Intended for small frames; a 256 MiB guard prevents accidental memory exhaustion from the dense matrix.
-- `qkd::evaluate`: *diagnostic* average output bit-flip %, shift-based output flip correlation and byte-frequency χ²/255, plus median execution time.
-- `qkd::export_nist_stream`: byte-packed output stream for an **external** NIST STS run. **NIST STS is not bundled or executed**.
-- `legacy/`: the original reference CA study and original Toeplitz source, preserved for audit and more extensive experiments.
+| Параметр программы | Преобразование |
+|---|---|
+| `--algorithm ca` | Однораундовый базовый вариант 113 или 123. Λ₁ применяет локальное правило XOR по пяти клеткам, Π₁ или Π₂ сдвигает строки, Θ₃ выполняет межстрочное перемешивание, Γ₁ сжимает результат по чётности |
+| `--algorithm selected113` | Вариант 113 с двумя раундами, `SKIP_SMALL` и перестановкой Π между двумя группами этапов Θ |
+| `--algorithm toeplitz` | Хеширование с явной матрицей Тёплица для небольших кадров. Предельный объём матрицы — 256 МиБ |
 
-## Build (Windows, Visual Studio 2022 / Release x64)
+## Сборка в Visual Studio 2022
+
+В Developer PowerShell for VS 2022 из папки с исходным кодом выполните:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
@@ -16,9 +18,9 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Linux/macOS: `cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure`.
+Для Linux и macOS: `cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure`.
 
-## Example
+## Запуск и показатели
 
 ```powershell
 .\build\Release\qkd_benchmark.exe --algorithm ca --variant 113 --n 40960 --rate 0.125 --sac 500 --bic 400 --buc 400
@@ -26,30 +28,17 @@ Linux/macOS: `cmake -S . -B build && cmake --build build && ctest --test-dir bui
 .\build\Release\qkd_benchmark.exe --algorithm ca --n 1280 --export-nist output.bin --sequences 1000
 ```
 
-The *diagnostic* SAC/BIC/BUC estimators here are independently implemented for this API and **are not claimed to reproduce numerical values from previous research CSV files**. The mean output-bit flip rate near 50% is **not strict SAC**, and neither it nor NIST STS prove QKD privacy-amplification security. For QKD security, investigate the family of seeded hash functions and its universality/entropy bound. Output seeds are not automatically a validated universally hash family.
+Параметр `--help` открывает справку. Результаты выводятся в CSV со стабильными именами столбцов. `SAC_like_percent` показывает средний процент изменившихся выходных битов. `BIC_shift_mean_abs_rho` даёт среднюю абсолютную корреляцию при заданных сдвигах выходной разности. `BUC_chi2_df` сравнивает частоты байтов с равномерным распределением по критерию χ²/255. `median_ms` — медиана времени преобразования в миллисекундах.
 
-The Toeplitz engine stores the matrix explicitly and is *not* appropriate for 10⁷–10⁸ bit frames. The cellular engine currently supports 40-bit-wide rows and a power-of-two row count. The modular CA engine has passed **bit-for-bit regression against the original 113/123 implementations** for N=1280, 2560 and 40960 bits, both r values, two seeds and eight input trials each. Enable `-DQKD_LEGACY_EQUIVALENCE=ON` to run this additional test. Toeplitz is also tested bit-for-bit against the supplied original source. `legacy/` remains the research reference for previous study protocols.
+В `qkd::evaluate` нулевое число испытаний в `MetricsOptions` отключает соответствующую проверку. Хотя бы одно число должно быть положительным. В структуре результата и числовом CSV отключённое поле получает служебный ноль. Конструктор показывает для него «пропущено». Модульные оценки определены отдельно от статистических процедур исходной исследовательской программы. Для вывода о безопасности требуется обоснование свойств семейства хеш-функций и оценка энтропии ключевого материала.
 
-## Selective diagnostics (constructor integration)
+`qkd::export_nist_stream` записывает упакованные байты для внешнего пакета NIST STS. Длина выхода одного кадра в битах должна быть кратна восьми. Пакет NIST STS запускается отдельно.
 
-The `qkd::evaluate` API now accepts a **zero count** in `MetricsOptions` to skip SAC-like, BIC-like, BUC-like, or timing individually; at least one count must be positive. A skipped result field is zero **only as an internal placeholder**, not a measured value, and must be labelled as `skipped` by callers. The constructor implements these labels.
+## Двухраундовая конфигурация с исключением малых масштабов межстрочного перемешивания
 
-The stream exporter rejects output lengths that are not a multiple of eight, avoiding silent truncation of trailing bits.
+В C++ используйте `qkd::Selected113` из `qkd/selected113.hpp`. При `N = 40 × 2^L` требуется `L ≥ 3`. Расстояния в 1 и 2 строки исключаются. Показатели расстояний от 2 до `L−1` проходят в возрастающем порядке один раз за оба раунда. Первый раунд получает `ceil((L−2)/2)` этапов, второй — остальные. В раунде с `k` этапами после Λ выполняется `floor(k/2)` этапов Θ, затем Π и оставшиеся этапы Θ. Параметры циклических сдвигов задаёт сквозной номер этапа, начиная с нуля. Γ выполняется один раз после второго раунда.
 
-## Selected 113 configuration
-
-Use `--algorithm selected113` in the benchmark or construct `qkd::Selected113` from
-`qkd/selected113.hpp`. The default `--algorithm ca` and `qkd::Cellular::process`
-still execute the historical one-round baseline for 113 and 123.
-
-For `N = 40 * 2^L`, the selected configuration requires `L >= 3`. It performs two
-rounds using Λ₁, Π₁ and Θ₃. Across both rounds the distance exponents are
-`2, 3, ..., L-1` in ascending order, each used once. The first round gets
-`ceil((L-2)/2)` stages and the second gets the rest. In a round of size `k`,
-execute Λ, then `floor(k/2)` butterfly stages, then Π, then the remaining stages.
-Rotation coefficients use the global stage index starting at zero. Γ runs once after round two.
-
-| Input bits | Θ by round | Sequential operations, baseline → selected |
+| Размер кадра, бит | Этапы Θ по раундам | Последовательные операции: исходный → выбранный |
 |---:|---:|---:|
 | 655360 | 6 + 6 | 18 → 17 |
 | 10485760 | 8 + 8 | 22 → 21 |
@@ -59,10 +48,9 @@ Rotation coefficients use the global stage index starting at zero. Γ runs once 
 .\build\Release\qkd_benchmark.exe --algorithm selected113 --n 655360 --rate 0.125
 ```
 
-## Reproduce the study in Visual Studio 2022
+## Воспроизведение экспериментов
 
-From the repository root in Developer PowerShell, enable the standalone driver and
-the bitwise tests against the original and updated reference implementations.
+Опция `QKD_LEGACY_EQUIVALENCE` включает побитовые сравнения с эталонами. Для исходных вариантов 113/123 тест охватывает кадры 1280, 2560 и 40960 бит, два коэффициента сжатия, два начальных значения и восемь входов в каждой комбинации. Для выбранного варианта предусмотрена дополнительная проверка на трёх крупных кадрах. Выход преобразования Тёплица также сверяется с исходной реализацией.
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DQKD_BUILD_EXPERIMENTS=ON -DQKD_LEGACY_EQUIVALENCE=ON
@@ -76,21 +64,16 @@ Push-Location build\study-results
 Pop-Location
 ```
 
-`experiments/ca_study.cpp` preserves the supplied November 28 source. Its
-independent statistics, timing, CSV and sweep code are compiled only into optional
-targets. The archived baseline in `legacy/` remains available for regression tests.
+В `legacy/` сохранены исходные реализации. Файл `experiments/ca_study.cpp` содержит исследовательскую программу из вложения от 28 ноября. Она собирается отдельно от основной библиотеки. Имена её экспериментальных режимов, журналов и столбцов CSV сохранены для воспроизведения прошлых серий.
 
-| Driver option | Run |
+| Режим | Назначение |
 |---|---|
-| `--verify` | Primitive and butterfly self-tests |
-| `--confirm-plan` | Write schedules for the three paper frame sizes |
-| `--confirm-quick` | Compare baseline and selected 113 at 40960 bits with reduced samples |
-| `--confirm-sizes` (also no arguments) | Confirmation at 655360 and 10485760 bits |
-| `--confirm-seeds` | Confirmation at 167772160 bits with three seed pairs |
-| `--confirm-all` | Both full confirmation series |
-| `--t2-order-quick` | Compare distance schedules and Π placement on a small frame |
+| `--verify` | Проверить примитивы и реализацию «бабочки» |
+| `--confirm-plan` | Записать расписания для трёх размеров кадров из статьи |
+| `--confirm-quick` | Сравнить исходный и выбранный варианты 113 на кадре 40960 бит с сокращённым числом испытаний |
+| `--confirm-sizes` или запуск без параметров | Выполнить серию для кадров 655360 и 10485760 бит |
+| `--confirm-seeds` | Проверить кадр 167772160 бит с тремя парами начальных значений |
+| `--confirm-all` | Выполнить обе полные серии |
+| `--t2-order-quick` | Сравнить порядок расстояний и положение Π на малом кадре |
 
-The full confirmation series includes 123 as a comparison variant. The driver writes
-CSV files in its working directory and resumes matching completed rows there.
-Use a fresh results directory for independent runs. The benchmark and constructor
-use the modular diagnostic estimators described above.
+В полных сериях вариант 123 служит дополнительным вариантом сравнения. Программа сохраняет CSV в текущей папке и при повторном запуске учитывает уже заполненные строки. Для независимого прогона используйте новую папку результатов.

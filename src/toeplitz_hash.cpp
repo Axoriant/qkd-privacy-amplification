@@ -22,7 +22,7 @@ int popcount_u64(std::uint64_t x) {
 
 ToeplitzHash::ToeplitzHash(int output_bits, int input_bits, std::mt19937_64& rng)
     : m_(output_bits), n_(input_bits), words_((input_bits + 63) / 64) {
-    if (m_ <= 0 || n_ <= 0) throw std::invalid_argument("Toeplitz dimensions must be positive");
+    if (m_ <= 0 || n_ <= 0) throw std::invalid_argument("Размеры матрицы Тёплица должны быть положительными");
 
     rows_.assign(static_cast<std::size_t>(m_),
                  std::vector<std::uint64_t>(static_cast<std::size_t>(words_), 0));
@@ -44,7 +44,7 @@ ToeplitzHash::ToeplitzHash(int output_bits, int input_bits, std::mt19937_64& rng
 
 std::vector<std::uint8_t> ToeplitzHash::hash_bits(const std::vector<std::uint64_t>& in_words) const {
     if (in_words.size() != static_cast<std::size_t>(words_)) {
-        throw std::invalid_argument("Incorrect input packed-word count");
+        throw std::invalid_argument("Число входных слов не соответствует размеру кадра");
     }
     std::vector<std::uint8_t> out(static_cast<std::size_t>(m_));
     for (int i = 0; i < m_; ++i) {
